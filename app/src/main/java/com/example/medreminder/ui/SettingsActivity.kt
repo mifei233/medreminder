@@ -1,34 +1,47 @@
 package com.example.medreminder.ui
 
-import android.content.Context
+import android.graphics.Typeface
 import android.os.Bundle
-import android.text.InputType
-import android.widget.Button
-import android.widget.EditText
+import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.TimePicker
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.medreminder.model.ReminderConfig
 import com.example.medreminder.model.ReminderItem
+import com.example.medreminder.model.ReminderPeriod
 import com.example.medreminder.util.Prefs
 import com.example.medreminder.util.ReminderScheduler
+import com.google.android.material.timepicker.MaterialTimePicker
+import com.google.android.material.timepicker.TimeFormat
 
 /**
- * 设置页：整页可滚，每个提醒项有独立的间隔天数
+ * 设置页（Material 3）
+ * - 时间用 MaterialTimePicker 弹窗选择
+ * - 每个提醒项：内容 / 间隔天数 / 早·晚·早晚 / 删除
  */
 class SettingsActivity : AppCompatActivity() {
 
-    private lateinit var morningPicker: TimePicker
-    private lateinit var eveningPicker: TimePicker
-    private lateinit var morningIntervalEdit: EditText
-    private lateinit var eveningIntervalEdit: EditText
+    private var morningHour = 5
+    private var morningMinute = 0
+    private var eveningHour = 22
+    private var eveningMinute = 0
+
+    private lateinit var morningTimeValue: TextView
+    private lateinit var eveningTimeValue: TextView
+    private lateinit var morningIntervalField: android.widget.EditText
+    private lateinit var eveningIntervalField: android.widget.EditText
     private lateinit var itemsContainer: LinearLayout
 
-    // 每个条目一对 EditText：(内容, 间隔天数)
-    private val itemPairs = mutableListOf<Pair<EditText, EditText>>()
+    private class ItemRow(
+        val container: LinearLayout,
+        val content: android.widget.EditText,
+        val interval: android.widget.EditText,
+        val periodChip: com.google.android.material.chip.Chip
+    )
+
+    private val itemRows = mutableListOf<ItemRow>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,85 +51,135 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun loadConfig() {
         val cfg = Prefs.getConfig(this)
-        morningPicker.hour = cfg.morningStartHour
-        morningPicker.minute = cfg.morningStartMinute
-        eveningPicker.hour = cfg.eveningStartHour
-        eveningPicker.minute = cfg.eveningStartMinute
-        morningIntervalEdit.setText(cfg.morningIntervalMin.toString())
-        eveningIntervalEdit.setText(cfg.eveningIntervalMin.toString())
+        morningHour = cfg.morningStartHour
+        morningMinute = cfg.morningStartMinute
+        eveningHour = cfg.eveningStartHour
+        eveningMinute = cfg.eveningStartMinute
+        morningTimeValue.text = hhmm(morningHour, morningMinute)
+        eveningTimeValue.text = hhmm(eveningHour, eveningMinute)
+        morningIntervalField.setText(cfg.morningIntervalMin.toString())
+        eveningIntervalField.setText(cfg.eveningIntervalMin.toString())
 
-        cfg.items.forEach { addItemRow(it.text, it.intervalDays) }
-        if (itemPairs.isEmpty()) addItemRow("", 1)
+        cfg.items.forEach { addItemRow(it.text, it.intervalDays, it.period) }
+        if (itemRows.isEmpty()) addItemRow("", 1, ReminderPeriod.BOTH)
     }
 
-    /** 添加一行：内容 + 间隔天数（天），右侧带删除按钮 */
-    private fun addItemRow(text: String, intervalDays: Int) {
+    // —— 时间选择 ——
+
+    private fun pickTime(title: String, hour: Int, minute: Int, onPicked: (Int, Int) -> Unit) {
+        val picker = MaterialTimePicker.Builder()
+            .setTimeFormat(TimeFormat.CLOCK_24H)
+            .setHour(hour)
+            .setMinute(minute)
+            .setTitleText(title)
+            .build()
+        picker.addOnPositiveButtonClickListener { onPicked(picker.hour, picker.minute) }
+        picker.show(supportFragmentManager, title)
+    }
+
+    // —— 清单行 ——
+
+    private fun addItemRow(text: String, intervalDays: Int, period: ReminderPeriod) {
         val ctx = this
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // 用浅色圆角块，避免在卡片里再套一层 MaterialCard
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            // 很浅的底色块，不再用白底 + 描边，避免在白卡片里再套一层"白盒子"
+            background = roundedBg(0xFFF7F9F8.toInt(), 14)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+            ).apply { bottomMargin = dp(10) }
         }
 
-        val etContent = EditText(ctx).apply {
-            hint = "提醒内容"
-            setText(text)
-            textSize = 15f
-            setPadding(48, 32, 24, 32)
-            setBackgroundResource(android.R.drawable.edit_text)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val (contentField, contentEdit) = ctx.outlinedField(
+            hint = "提醒内容",
+            value = text
+        )
+        container.addView(contentField, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        val bottomRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
         }
 
-        val etInterval = EditText(ctx).apply {
-            hint = "每N天"
-            setText(intervalDays.toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            textSize = 15f
-            setPadding(24, 32, 24, 32)
-            setBackgroundResource(android.R.drawable.edit_text)
-            layoutParams = LinearLayout.LayoutParams(180, LinearLayout.LayoutParams.WRAP_CONTENT)
-        }
+        val (intervalField, intervalEdit) = ctx.outlinedField(
+            hint = "间隔天",
+            value = intervalDays.toString(),
+            numeric = true
+        )
+        intervalField.layoutParams = LinearLayout.LayoutParams(dp(96), dp(56))
+        bottomRow.addView(intervalField)
 
-        val btnDel = Button(ctx).apply {
-            setText("✕")
-            textSize = 14f
-            setPadding(0, 16, 0, 16)
-            setBackgroundColor(0xFFE57373.toInt()); setTextColor(0xFFFFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+        bottomRow.addView(android.view.View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+
+        var currentPeriod = period
+        val periodChip = ctx.chip(currentPeriod.label, Palette.PRIMARY_CONTAINER, Palette.PRIMARY, clickable = true).apply {
+            tag = currentPeriod
+            textSize = 13f
             setOnClickListener {
-                itemPairs.removeAt(itemPairs.indexOfFirst { it.first === etContent })
-                itemsContainer.removeView(row)
+                currentPeriod = when (currentPeriod) {
+                    ReminderPeriod.BOTH -> ReminderPeriod.MORNING
+                    ReminderPeriod.MORNING -> ReminderPeriod.EVENING
+                    ReminderPeriod.EVENING -> ReminderPeriod.BOTH
+                }
+                setText(currentPeriod.label)
+                tag = currentPeriod
             }
         }
+        bottomRow.addView(periodChip)
 
-        row.addView(etContent)
-        row.addView(etInterval)
-        row.addView(btnDel)
-        itemPairs.add(Pair(etContent, etInterval))
-        itemsContainer.addView(row)
+        val delete = TextView(ctx).apply {
+            setText("删除")
+            textSize = 13f
+            setTextColor(Palette.ERROR)
+            setPadding(dp(16), dp(8), dp(6), dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                itemRows.indexOfFirst { it.container === container }
+                    .takeIf { it >= 0 }
+                    ?.let { itemRows.removeAt(it) }
+                itemsContainer.removeView(container)
+            }
+        }
+        bottomRow.addView(delete)
+
+        container.addView(bottomRow)
+        itemRows.add(ItemRow(container, contentEdit, intervalEdit, periodChip))
+        itemsContainer.addView(container)
     }
 
     private fun save() {
-        val items = itemPairs.mapNotNull { (contentEt, intervalEt) ->
-            val text = contentEt.text.toString().trim()
+        // 保留已有完成历史：按内容匹配旧配置，避免保存后打卡记录丢失
+        val oldItems = Prefs.getConfig(this).items
+        val items = itemRows.mapNotNull { row ->
+            val text = row.content.text?.toString()?.trim().orEmpty()
             if (text.isEmpty()) return@mapNotNull null
-            val interval = intervalEt.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
-            ReminderItem(text = text, intervalDays = interval)
+            val interval = row.interval.text?.toString()?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val old = oldItems.firstOrNull { it.text == text }
+            ReminderItem(
+                text = text,
+                intervalDays = interval,
+                period = row.periodChip.tag as? ReminderPeriod ?: ReminderPeriod.BOTH,
+                lastMorningDoneDate = old?.lastMorningDoneDate,
+                lastEveningDoneDate = old?.lastEveningDoneDate
+            )
         }
         if (items.isEmpty()) {
             Toast.makeText(this, "请至少添加一项提醒内容", Toast.LENGTH_SHORT).show(); return
         }
 
         val cfg = ReminderConfig(
-            morningStartHour = morningPicker.hour,
-            morningStartMinute = morningPicker.minute,
-            eveningStartHour = eveningPicker.hour,
-            eveningStartMinute = eveningPicker.minute,
-            morningIntervalMin = morningIntervalEdit.text.toString().toIntOrNull()?.coerceIn(1, 120) ?: 5,
-            eveningIntervalMin = eveningIntervalEdit.text.toString().toIntOrNull()?.coerceIn(1, 240) ?: 60,
+            morningStartHour = morningHour,
+            morningStartMinute = morningMinute,
+            eveningStartHour = eveningHour,
+            eveningStartMinute = eveningMinute,
+            morningIntervalMin = morningIntervalField.text?.toString()?.toIntOrNull()?.coerceIn(1, 120) ?: 5,
+            eveningIntervalMin = eveningIntervalField.text?.toString()?.toIntOrNull()?.coerceIn(1, 240) ?: 60,
             items = items
         )
         Prefs.saveConfig(this, cfg)
@@ -127,74 +190,121 @@ class SettingsActivity : AppCompatActivity() {
         finish()
     }
 
+    // —— 布局 ——
+
     private fun buildLayout(): ScrollView {
         val ctx = this
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(72, 72, 72, 72)
-            setBackgroundColor(0xFFFFFFFF.toInt())
+            setPadding(dp(20), dp(24), dp(20), dp(32))
+            setBackgroundColor(Palette.BG)
         }
 
-        root.addView(TextView(ctx).apply {
-            text = "⚙️ MedReminder 设置"
-            textSize = 28f; setTextColor(0xFF222222.toInt()); setPadding(0, 0, 0, 48)
+        root.addView(label("设置", 30f, Palette.TEXT, true))
+        root.addView(label("调整提醒时间与内容", 13f, Palette.MUTED).apply {
+            setPadding(0, dp(4), 0, dp(22))
         })
 
-        root.addView(sectionLabel("☀️ 早上触发时间"))
-        morningPicker = TimePicker(ctx).apply { setIs24HourView(true)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 24 } }
-        root.addView(morningPicker)
+        // 时间卡片
+        val (timeCard, timeContent) = ctx.card()
+        timeContent.addView(sectionLabel("提醒时间"))
 
-        root.addView(sectionLabel("🌙 晚上触发时间"))
-        eveningPicker = TimePicker(ctx).apply { setIs24HourView(true)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 24 } }
-        root.addView(eveningPicker)
+        val morningValue = label("", 15f, Palette.PRIMARY, true)
+        morningTimeValue = morningValue
+        timeContent.addView(settingRow("☀️  早上开始", morningValue) {
+            pickTime("早上开始时间", morningHour, morningMinute) { h, m ->
+                morningHour = h; morningMinute = m
+                morningTimeValue.text = hhmm(h, m)
+            }
+        })
 
-        val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        intervalField(ctx, "早间隔(分)").let { (c, et) -> morningIntervalEdit = et; row1.addView(c) }
-        intervalField(ctx, "晚间隔(分)").let { (c, et) -> eveningIntervalEdit = et; row1.addView(c) }
-        root.addView(row1)
+        val eveningValue = label("", 15f, Palette.PRIMARY, true)
+        eveningTimeValue = eveningValue
+        timeContent.addView(settingRow("🌙  晚上开始", eveningValue) {
+            pickTime("晚上开始时间", eveningHour, eveningMinute) { h, m ->
+                eveningHour = h; eveningMinute = m
+                eveningTimeValue.text = hhmm(h, m)
+            }
+        })
 
-        root.addView(sectionLabel("📋 提醒清单（可设置每N天提醒一次）"))
-        root.addView(TextView(ctx).apply {
-            text = "左侧：提醒内容   右侧：间隔天数（1=每天）"
-            textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(0, 0, 0, 8)
+        timeContent.addView(label("早上提醒截止 12:00  ·  晚上提醒截止 23:30", 12f, Palette.MUTED).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        root.addView(timeCard)
+
+        // 间隔卡片
+        val (intervalCard, intervalContent) = ctx.card()
+        intervalContent.addView(sectionLabel("提醒间隔"))
+        val intervalRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val (morningField, morningEdit) = ctx.outlinedField(hint = "早上（分钟）", numeric = true)
+        morningField.layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(10) }
+        morningIntervalField = morningEdit
+        intervalRow.addView(morningField)
+
+        val (eveningField, eveningEdit) = ctx.outlinedField(hint = "晚上（分钟）", numeric = true)
+        eveningField.layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f)
+        eveningIntervalField = eveningEdit
+        intervalRow.addView(eveningField)
+
+        intervalContent.addView(intervalRow)
+        root.addView(intervalCard)
+
+        // 清单卡片
+        val (listCard, listContent) = ctx.card()
+        listContent.addView(sectionLabel("提醒清单"))
+        listContent.addView(label("点标签切换：早 → 晚 → 早晚（早晚各自打卡）", 12f, Palette.MUTED).apply {
+            setPadding(0, 0, 0, dp(12))
         })
         itemsContainer = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(itemsContainer)
+        listContent.addView(itemsContainer)
 
-        root.addView(Button(ctx).apply {
-            text = "＋ 添加一项"
-            setBackgroundColor(0xFF81C784.toInt()); setTextColor(0xFF1B5E20.toInt())
-            setOnClickListener { addItemRow("", 1) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 8; bottomMargin = 24 }
-        })
-
-        root.addView(Button(ctx).apply {
-            text = "✅ 保存并生效"; textSize = 18f
-            setBackgroundColor(0xFF2196F3.toInt()); setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 48, 0, 48)
-            setOnClickListener { save() }
-        })
-
-        return ScrollView(ctx).apply { addView(root); setBackgroundColor(0xFFFFFFFF.toInt()) }
-    }
-
-    private fun sectionLabel(text: String) = TextView(this).apply {
-        this.text = text; textSize = 18f; setTextColor(0xFF333333.toInt()); setPadding(0, 24, 0, 8)
-    }
-
-    private fun intervalField(ctx: Context, label: String): Pair<LinearLayout, EditText> {
-        val c = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 24 }
-            addView(TextView(ctx).apply { text = label; textSize = 12f; setPadding(0, 0, 0, 8) })
+        val addBtn = TextView(ctx).apply {
+            text = "＋  添加一项"
+            textSize = 14f
+            setTextColor(Palette.PRIMARY)
+            gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            background = roundedBg(Palette.SURFACE_VARIANT, 12)
+            setPadding(0, dp(12), 0, dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { addItemRow("", 1, ReminderPeriod.BOTH) }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
         }
-        val et = EditText(ctx).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER; setTextSize(16f)
-            setPadding(24, 24, 24, 24); setBackgroundResource(android.R.drawable.edit_text)
+        listContent.addView(addBtn)
+        root.addView(listCard)
+
+        root.addView(filledButton("保存并生效") { save() })
+
+        return ScrollView(ctx).apply {
+            addView(root)
+            setBackgroundColor(Palette.BG)
         }
-        c.addView(et)
-        return Pair(c, et)
     }
+
+    /** 可点击的设置行：左侧标题，右侧值 + › */
+    private fun settingRow(title: String, value: TextView, onClick: () -> Unit): LinearLayout {
+        val ctx = this
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, dp(14))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            addView(label(title, 15f, Palette.TEXT), LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ))
+            addView(value)
+            addView(label("  ›", 15f, Palette.MUTED))
+        }
+    }
+
+    private fun hhmm(hour: Int, minute: Int): String = String.format("%02d:%02d", hour, minute)
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 低饱和灰绿配色，避免高对比跳色 -->
+    <color name="md_background">#F1F4F2</color>
+    <color name="md_surface">#FFFFFF</color>
+    <color name="md_surface_variant">#EFF3F1</color>
+    <color name="md_primary">#46605A</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#DCE7E3</color>
+    <color name="md_on_primary_container">#1E2E2A</color>
+    <color name="md_secondary">#6C7A75</color>
+    <color name="md_on_surface">#1B2421</color>
+    <color name="md_outline">#DCE3E0</color>
+    <color name="md_error">#B3261E</color>
+    <color name="ic_launcher_background">#46605A</color>
+</resources>

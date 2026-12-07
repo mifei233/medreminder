@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 白色胶囊（药丸），左半纯白，右半浅灰绿 -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-45">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M44,48 h10 v12 h-10 a6,6 0 0 1 0,-12 z" />
+        <path
+            android:fillColor="#C3D6D1"
+            android:pathData="M54,48 h10 a6,6 0 0 1 0,12 h-10 z" />
+    </group>
+</vector>
